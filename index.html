@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Maya লাইসেন্স প্যানেল</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap">
+<style>
+:root{--bg:#f2f5f2;--surface:#fff;--ink:#14232a;--mute:#5d6e73;--line:#d9e1de;--pri:#1f6f78;--pri-ink:#fff;--ok:#2f7d4f;--warn:#a9760f;--bad:#b3412f;--chip:#e6eeeb}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1a1e;--surface:#16262c;--ink:#e6efed;--mute:#8fa4a8;--line:#27393f;--pri:#4fb3bd;--pri-ink:#07181b;--ok:#5fc08a;--warn:#e0aa45;--bad:#ef7d68;--chip:#1e3238;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.55 "Hind Siliguri",system-ui,sans-serif;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+.wrap{max-width:980px;margin:0 auto;padding:18px 14px 40px}
+h1{font-size:22px;margin:0 0 2px}
+.sub{color:var(--mute);margin:0 0 16px;font-size:14px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;align-items:end}
+label{display:block;font-size:13px;color:var(--mute);margin-bottom:3px}
+input{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;min-height:40px}
+button{font:inherit;font-weight:600;cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:7px 12px;min-height:38px}
+button.pri{background:var(--pri);color:var(--pri-ink);border-color:var(--pri)}
+button.sm{min-height:32px;padding:3px 9px;font-size:13px}
+button.bad{color:var(--bad)}
+.row{border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:var(--surface);margin-bottom:8px}
+.top{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}
+.key{font-family:ui-monospace,monospace;font-weight:600;word-break:break-all}
+.badge{font-size:12px;font-weight:600;padding:2px 9px;border-radius:99px;background:var(--chip)}
+.badge.ok{color:var(--ok)}.badge.warn{color:var(--warn)}.badge.bad{color:var(--bad)}
+.meta{color:var(--mute);font-size:13px;margin:4px 0 8px}
+.act{display:flex;gap:6px;flex-wrap:wrap}
+.empty{color:var(--mute);text-align:center;padding:22px 0}
+#toast{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 16px;border-radius:99px;opacity:0;pointer-events:none;transition:opacity .2s}
+#toast.on{opacity:1}
+#login{max-width:360px;margin:60px auto}
+</style>
+</head>
+<body>
+<div class="wrap" id="app" style="display:none">
+  <h1>Maya লাইসেন্স প্যানেল</h1>
+  <p class="sub">সরাসরি আপনার সার্ভারের সাথে যুক্ত</p>
+  <div class="panel">
+    <h2 style="font-size:16px;margin:0 0 10px">নতুন কী তৈরি</h2>
+    <div class="form">
+      <div><label>কয়টা</label><input id="fCount" type="number" min="1" max="50" value="1"></div>
+      <div><label>মেয়াদ (দিন)</label><input id="fDays" type="number" min="1" value="30"></div>
+      <div><label>ডিভাইস সীমা</label><input id="fDev" type="number" min="1" value="1"></div>
+      <div><label>নোট</label><input id="fNote" type="text"></div>
+      <div><button class="pri" id="btnGen" style="width:100%">তৈরি করুন</button></div>
+    </div>
+  </div>
+  <div class="panel">
+    <h2 style="font-size:16px;margin:0 0 10px">সব কী</h2>
+    <div id="list"></div>
+  </div>
+</div>
+
+<div id="login" class="panel">
+  <h2 style="font-size:16px;margin:0 0 10px">অ্যাডমিন টোকেন দিন</h2>
+  <input id="token" type="password" placeholder="ADMIN_TOKEN" style="margin-bottom:8px">
+  <button class="pri" id="btnLogin" style="width:100%">ঢুকুন</button>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+var TOKEN_KEY="maya_admin_token";
+function $(id){return document.getElementById(id)}
+function toast(m){var t=$("toast");t.textContent=m;t.className="on";clearTimeout(toast.h);toast.h=setTimeout(function(){t.className=""},1800)}
+function bn(n){return String(n).replace(/\d/g,function(d){return"০১২৩৪৫৬৭৮৯"[d]})}
+function fmt(t){var d=new Date(t);return bn(d.getDate()+"/"+(d.getMonth()+1)+"/"+d.getFullYear())}
+function status(l){if(l.revoked)return"revoked";if(Date.now()>l.expires)return"expired";return"active"}
+var LBL={active:"চালু",expired:"মেয়াদ শেষ",revoked:"বন্ধ"},CLS={active:"ok",expired:"warn",revoked:"bad"};
+
+function token(){return localStorage.getItem(TOKEN_KEY)||""}
+async function api(path,opts){
+  opts=opts||{};
+  opts.headers=Object.assign({"Content-Type":"application/json","Authorization":"Bearer "+token()},opts.headers||{});
+  var r=await fetch(path,opts);
+  if(r.status===401){localStorage.removeItem(TOKEN_KEY);location.reload();throw new Error("unauthorized")}
+  if(!r.ok)throw new Error("request_failed");
+  return r.json();
+}
+
+async function loadList(){
+  try{
+    var d=await api("/admin/keys");
+    render(d.licenses||[]);
+  }catch(e){toast("লোড করা যায়নি")}
+}
+function esc(s){return String(s||"").replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function render(items){
+  var h="";
+  items.forEach(function(l){
+    var s=status(l);
+    h+='<div class="row"><div class="top"><span class="key">'+l.key+'</span><span class="badge '+CLS[s]+'">'+LBL[s]+'</span></div>'+
+    '<div class="meta">'+(l.note?esc(l.note)+" · ":"")+"মেয়াদ "+fmt(l.expires)+" · ডিভাইস সীমা "+bn(l.max_devices)+'</div>'+
+    '<div class="act"><button class="sm" data-a="copy" data-k="'+l.key+'">কপি</button>'+
+    '<button class="sm" data-a="ext" data-k="'+l.key+'">+৩০ দিন</button>'+
+    '<button class="sm bad" data-a="'+(l.revoked?"restore":"rev")+'" data-k="'+l.key+'">'+(l.revoked?"আবার চালু":"বন্ধ করুন")+'</button>'+
+    '<button class="sm bad" data-a="del" data-k="'+l.key+'">মুছুন</button></div></div>';
+  });
+  $("list").innerHTML=h||'<div class="empty">কোনো কী নেই</div>';
+}
+$("btnGen").onclick=async function(){
+  try{
+    await api("/admin/keys",{method:"POST",body:JSON.stringify({
+      count:+$("fCount").value||1, days:+$("fDays").value||30, maxDevices:+$("fDev").value||1, note:$("fNote").value
+    })});
+    toast("তৈরি হয়েছে");loadList();
+  }catch(e){toast("ব্যর্থ হয়েছে")}
+};
+$("list").onclick=async function(e){
+  var b=e.target.closest("button");if(!b)return;
+  var k=b.getAttribute("data-k"),a=b.getAttribute("data-a");
+  try{
+    if(a==="copy"){navigator.clipboard.writeText(k);toast("কপি হয়েছে");return}
+    if(a==="del"){if(!confirm("মুছে ফেলবেন?"))return;await api("/admin/keys/"+encodeURIComponent(k),{method:"DELETE"})}
+    if(a==="rev")await api("/admin/keys/"+encodeURIComponent(k)+"/revoke",{method:"POST"});
+    if(a==="restore")await api("/admin/keys/"+encodeURIComponent(k)+"/restore",{method:"POST"});
+    if(a==="ext")await api("/admin/keys/"+encodeURIComponent(k)+"/extend",{method:"POST",body:JSON.stringify({days:30})});
+    loadList();
+  }catch(e){toast("ব্যর্থ হয়েছে")}
+};
+$("btnLogin").onclick=function(){
+  localStorage.setItem(TOKEN_KEY,$("token").value.trim());
+  boot();
+};
+function boot(){
+  if(token()){$("login").style.display="none";$("app").style.display="block";loadList()}
+  else{$("login").style.display="block";$("app").style.display="none"}
+}
+boot();
+</script>
+</body>
+</html>
